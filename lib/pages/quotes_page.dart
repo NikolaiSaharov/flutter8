@@ -14,6 +14,9 @@ class QuotesPage extends StatefulWidget {
 }
 
 class _QuotesPageState extends State<QuotesPage> {
+  static const _contentPadding = EdgeInsets.all(16);
+  static const _sectionGap = SizedBox(height: 12);
+
   final _service = serviceLocator<QuotesService>();
   final _categoryController = TextEditingController(text: 'happiness');
   final _excludeController = TextEditingController();
@@ -105,13 +108,191 @@ class _QuotesPageState extends State<QuotesPage> {
     });
   }
 
+  Widget _buildTopFilters(bool canInteract) {
+    return Column(
+      children: [
+        TextField(
+          controller: _categoryController,
+          enabled: canInteract,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _load(append: false),
+          decoration: const InputDecoration(
+            labelText: 'Категории (один endpoint: /randomquotes)',
+            hintText: 'happiness,success,love (можно пусто)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        if (_showFilters) ...[
+          _sectionGap,
+          TextField(
+            controller: _excludeController,
+            enabled: canInteract,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Исключить категории (exclude_categories)',
+              hintText: 'love,philosophy',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          _sectionGap,
+          TextField(
+            controller: _authorController,
+            enabled: canInteract,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Автор (author)',
+              hintText: 'Einstein',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          _sectionGap,
+          TextField(
+            controller: _workController,
+            enabled: canInteract,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Произведение (work)',
+              hintText: 'War',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildActionButtons(bool canInteract) {
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: canInteract ? () => _load(append: false) : null,
+            icon: const Icon(Icons.download),
+            label: const Text('Загрузить'),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: canInteract ? () => _load(append: true) : null,
+            icon: const Icon(Icons.add),
+            label: const Text('Ещё'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCountSlider(bool canInteract) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Сколько цитат за раз: $_count',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        SizedBox(
+          width: 180,
+          child: Slider(
+            value: _count.toDouble(),
+            min: 1,
+            max: 10,
+            divisions: 9,
+            label: '$_count',
+            onChanged: canInteract
+                ? (v) => setState(() => _count = v.round())
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuoteCard(Quote q) {
+    final isFavorite = _favorites.contains(q.quote);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              q.quote,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (q.author.isNotEmpty) Chip(label: Text(q.author)),
+                if (q.work.isNotEmpty) Chip(label: Text(q.work)),
+                for (final c in q.categories.take(3)) Chip(label: Text(c)),
+                IconButton(
+                  tooltip:
+                      isFavorite ? 'Убрать из избранного' : 'В избранное',
+                  onPressed: () => _toggleFavorite(q),
+                  icon: Icon(isFavorite ? Icons.star : Icons.star_border),
+                ),
+                IconButton(
+                  tooltip: 'Удалить',
+                  onPressed: () => _removeQuote(q),
+                  icon: const Icon(Icons.close),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: q.quote));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Скопировано')),
+                    );
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Копировать'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildStatusSection() {
+    final widgets = <Widget>[];
+    if (_loading) {
+      widgets.addAll([
+        _sectionGap,
+        const LinearProgressIndicator(),
+      ]);
+    }
+    if (_error != null) {
+      widgets.addAll([
+        _sectionGap,
+        MaterialBanner(
+          content: Text(_error!),
+          actions: [
+            TextButton(
+              onPressed: () => setState(() => _error = null),
+              child: const Text('ОК'),
+            ),
+          ],
+        ),
+      ]);
+    }
+    return widgets;
+  }
+
   @override
   Widget build(BuildContext context) {
     final canInteract = !_loading;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('API Ninjas • Quotes'),
+        title: const Text('API Ninjas • Quotes Explorer'),
         actions: [
           IconButton(
             tooltip: _showFilters ? 'Скрыть фильтры' : 'Показать фильтры',
@@ -130,175 +311,20 @@ class _QuotesPageState extends State<QuotesPage> {
       body: RefreshIndicator(
         onRefresh: () => _load(append: false),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: _contentPadding,
           children: [
-            TextField(
-              controller: _categoryController,
-              enabled: canInteract,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _load(append: false),
-              decoration: const InputDecoration(
-                labelText: 'Категории (один endpoint: /randomquotes)',
-                hintText: 'happiness,success,love (можно пусто)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            if (_showFilters) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _excludeController,
-                enabled: canInteract,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Исключить категории (exclude_categories)',
-                  hintText: 'love,philosophy',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _authorController,
-                enabled: canInteract,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Автор (author)',
-                  hintText: 'Einstein',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _workController,
-                enabled: canInteract,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: 'Произведение (work)',
-                  hintText: 'War',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: canInteract ? () => _load(append: false) : null,
-                    icon: const Icon(Icons.download),
-                    label: const Text('Загрузить'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: canInteract ? () => _load(append: true) : null,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Ещё'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Сколько цитат за раз: $_count',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-                SizedBox(
-                  width: 180,
-                  child: Slider(
-                    value: _count.toDouble(),
-                    min: 1,
-                    max: 10,
-                    divisions: 9,
-                    label: '$_count',
-                    onChanged: canInteract
-                        ? (v) => setState(() => _count = v.round())
-                        : null,
-                  ),
-                ),
-              ],
-            ),
-            if (_loading) ...[
-              const SizedBox(height: 12),
-              const LinearProgressIndicator(),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              MaterialBanner(
-                content: Text(_error!),
-                actions: [
-                  TextButton(
-                    onPressed: () => setState(() => _error = null),
-                    child: const Text('ОК'),
-                  ),
-                ],
-              ),
-            ],
+            _buildTopFilters(canInteract),
+            _sectionGap,
+            _buildActionButtons(canInteract),
+            _sectionGap,
+            _buildCountSlider(canInteract),
+            ..._buildStatusSection(),
             const SizedBox(height: 16),
             if (_quotes.isEmpty && !_loading)
-              const Text('Нажми «Загрузить» или потяни вниз для обновления.'),
-            ..._quotes.map(
-              (q) => Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        q.quote,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (q.author.isNotEmpty) Chip(label: Text(q.author)),
-                          if (q.work.isNotEmpty) Chip(label: Text(q.work)),
-                          for (final c in q.categories.take(3))
-                            Chip(label: Text(c)),
-                          IconButton(
-                            tooltip: _favorites.contains(q.quote)
-                                ? 'Убрать из избранного'
-                                : 'В избранное',
-                            onPressed: () => _toggleFavorite(q),
-                            icon: Icon(
-                              _favorites.contains(q.quote)
-                                  ? Icons.star
-                                  : Icons.star_border,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Удалить',
-                            onPressed: () => _removeQuote(q),
-                            icon: const Icon(Icons.close),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () async {
-                              await Clipboard.setData(
-                                ClipboardData(text: q.quote),
-                              );
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Скопировано')),
-                              );
-                            },
-                            icon: const Icon(Icons.copy),
-                            label: const Text('Копировать'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
+              const Text(
+                'Выбери фильтры и нажми «Загрузить», либо потяни вниз для обновления.',
               ),
-            ),
+            ..._quotes.map(_buildQuoteCard),
             const SizedBox(height: 40),
           ],
         ),
